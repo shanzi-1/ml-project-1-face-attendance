@@ -1,6 +1,6 @@
 # Face Attendance System | 人脸考勤系统
 
-基于 **YOLOv11** 人脸检测 + **face_recognition** 人脸识别的智能签到系统。
+基于 **YOLOv11** 人脸检测 + **face_recognition** 人脸识别的智能签到系统，支持摄像头实时签到和 Web 图片上传两种模式。
 
 ## Features | 功能特点
 
@@ -8,8 +8,9 @@
 - **face_recognition 识别** — 将检测到的人脸与注册人脸库比对匹配
 - **去重签到计数** — 同一人多次出现只记录一次
 - **实时显示** — 边界框、姓名、置信度、签到人数实时overlay
-- **签到记录导出** — 退出后自动导出 CSV 文件
-- **图片/视频流双模式** — 支持摄像头实时签到，也支持图片批量检测
+- **签到记录导出** — 自动导出 CSV 文件
+- **双模式支持** — 摄像头实时签到 / Web图片上传检测
+- **Gradio Web 界面** — 无需命令行，通过浏览器上传图片即可完成签到
 
 ## Pipeline | 技术流程
 
@@ -29,6 +30,13 @@ YOLOv11 检测人脸区域
 
 ### 1. 安装依赖
 
+**方式一：使用 conda 环境文件（推荐）**
+```bash
+conda env create -f environment.yml
+conda activate face-attend
+```
+
+**方式二：手动安装**
 ```bash
 conda create -n face-attend python=3.10 -y
 conda activate face-attend
@@ -84,22 +92,31 @@ python scripts/convert_wider_face.py --input wider_face/ --output dataset/
 python scripts/train_yolo.py
 ```
 
-训练完成后模型保存在 `runs/detect/runs/face/exp*/weights/best.pt`。
+训练完成后模型保存在 `runs/detect/runs/face/exp12/weights/best.pt`。
 
 ### 5. 运行签到系统
 
+**摄像头实时签到**
 ```bash
-# 摄像头实时签到
 python scripts/attendance_system.py
-
-# 图片批量检测
-python scripts/detect_image.py --image test.jpg
-python scripts/detect_image.py --dir test_images/
 ```
 
 签到系统操作：
 - 按 **q** — 退出，自动导出签到记录 CSV
 - 按 **s** — 手动截图保存
+
+**Web 图片上传签到**
+```bash
+python web_app.py
+```
+
+然后在浏览器中打开 http://localhost:7860 ，上传图片即可完成签到检测。
+
+**图片批量检测**
+```bash
+python scripts/detect_image.py --image test.jpg
+python scripts/detect_image.py --dir test_images/
+```
 
 ## Project Structure | 项目结构
 
@@ -121,13 +138,17 @@ python scripts/detect_image.py --dir test_images/
 │   └── encodings.pkl           # 自动生成
 ├── scripts/
 │   ├── prepare_dataset.py      # 数据集准备（合成数据 / 自动标注）
-│   ├── convert_wider_face.py    # WIDER FACE → YOLO 格式转换
+│   ├── convert_wider_face.py   # WIDER FACE → YOLO 格式转换
 │   ├── train_yolo.py           # 训练 YOLOv11 人脸检测模型
 │   ├── build_face_db.py        # 构建人脸特征库
-│   ├── attendance_system.py    # 核心签到系统（摄像头模式）
-│   └── detect_image.py         # 图片批量检测模式
-├── runs/                       # YOLO 训练输出
+│   ├── attendance_system.py     # 核心签到系统（摄像头模式）
+│   └── detect_image.py        # 图片批量检测模式
 ├── attendance_log/             # 签到记录 CSV 输出
+├── runs/                        # YOLO 训练输出
+│   └── detect/runs/face/exp12/weights/best.pt  # 已训练模型
+├── web_app.py                  # Gradio Web 界面（图片上传模式）
+├── fix_images.py               # 图片格式修复工具
+├── environment.yml             # Conda 环境配置
 ├── yolo11n.pt                  # YOLOv11 预训练模型
 ├── requirements.txt
 └── README.md
@@ -143,17 +164,25 @@ python scripts/detect_image.py --dir test_images/
 | `build_face_db.py` | 读取 `face_db/` 下的照片，生成 `encodings.pkl` 特征库 |
 | `attendance_system.py` | 摄像头实时签到，去重计数，导出 CSV |
 | `detect_image.py` | 对单张/多张图片进行人脸检测与识别 |
+| `web_app.py` | Gradio Web 界面，通过浏览器上传图片进行签到 |
+| `fix_images.py` | 批量修复 `face_db/` 中图片的格式和质量 |
 
 ## Configuration | 配置参数
 
-在 `attendance_system.py` 顶部可调整：
+### attendance_system.py / web_app.py
 
 ```python
 YOLO_MODEL_PATH = "runs/detect/runs/face/exp12/weights/best.pt"
 FACE_DB_PATH = "face_db/encodings.pkl"
-CAMERA_ID = 0                          # 摄像头编号
 CONFIDENCE_THRESHOLD = 0.5             # YOLO 检测置信度
-RECOGNITION_TOLERANCE = 0.5            # 人脸识别容忍度（越小越严格）
+RECOGNITION_TOLERANCE = 0.5             # 人脸识别容忍度（越小越严格）
+OUTPUT_DIR = "attendance_log"           # 签到记录输出目录
+```
+
+### attendance_system.py 专用
+
+```python
+CAMERA_ID = 0                          # 摄像头编号
 SKIP_FRAMES = 2                        # 跳帧数（提升FPS）
 ```
 
@@ -165,9 +194,12 @@ SKIP_FRAMES = 2                        # 跳帧数（提升FPS）
 - `opencv-python >= 4.8.0` — 图像处理
 - `numpy >= 1.24`
 - `pandas >= 2.0` — CSV 导出
+- `gradio >= 4.0` — Web 界面
+- `matplotlib >= 3.7` — 可视化
 
 ## References | 参考资源
 
 - [Ultralytics YOLOv11](https://docs.ultralytics.com)
 - [face_recognition](https://github.com/ageitgey/face_recognition)
 - [WIDER FACE Dataset](http://shuoyang1213.me/WIDERFACE/)
+- [Gradio](https://gradio.app/)
